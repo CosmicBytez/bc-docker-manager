@@ -40,15 +40,9 @@ jobs:
       # own examples/pr-review-comprehensive.yml, the variant that posts.
       pull-requests: write
       issues: read
-      # checks + statuses + actions READ: the review plugin's step-1 "already
-      # commented?" check runs `gh pr view --comments`, whose default field set
-      # includes statusCheckRollup (contexts -> checkSuite.workflowRun). Missing any
-      # of the three it fails "Resource not accessible by integration" and the
-      # reviewer may stop without posting (azu-quasar PR #29, 2026-11-19; field-by-
-      # field probe in azu-quasar PR #30 proved all three are needed). Read-only.
-      checks: read
-      statuses: read
-      actions: read
+      # No checks/statuses/actions here: github.token serves only the guard (REST
+      # comment/review reads). The reviewer's gh runs on the Claude App token, which
+      # job permissions do not reach (see the CI note in the review step's prompt).
       id-token: write
 
     steps:
@@ -151,7 +145,14 @@ jobs:
           # argument was NOT provided, stop here. Do not post any GitHub
           # comments." Without it the review is computed, billed, printed to the
           # job log, and discarded.
-          prompt: '/code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment'
+          # The CI note after it: the plugin's gh runs on the Claude App token from the
+          # OIDC exchange (src/github/token.ts), which has contents/PRs/issues only.
+          # `gh pr view --comments` also reads statusCheckRollup, so step 1 failed
+          # "Resource not accessible by integration" and the model stopped or posted a
+          # one-pass "No issues found" (2026-12-02: fitness #92, pulsar #78, platform
+          # #68). `additional_permissions` can't fix it: this org's App installation
+          # lacks those scopes, and the exchange 400s (azu-trading-bot #45).
+          prompt: '/code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment CI note: this token cannot read status checks, so `gh pr view --comments` fails here. For the step 1 and step 7 checks use `gh pr view ${{ github.event.pull_request.number }} --json state,isDraft,author,comments,reviews` instead.'
 
       - name: Clear inline-comment buffer
         if: always()
