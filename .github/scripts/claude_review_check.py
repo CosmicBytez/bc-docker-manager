@@ -354,6 +354,25 @@ def _breakdown(analysis: Analysis) -> str:
     return ", ".join(f"{name}={count}" for name, count in analysis.background_signals.items())
 
 
+_COMMAND_WORD = re.compile(r"[a-z][a-z0-9_-]*\Z")
+
+
+def denied_name(denial: dict[str, Any]) -> str:
+    """What a denial was for, without its arguments: the tool name, or for Bash the
+    command's leading plain words (`gh api`, `git blame`, `gh pr comment`). Stops at the
+    first flag, path, number or quote, so no payload reaches the log."""
+    name = str(denial.get("tool_name"))
+    command = _command(denial.get("tool_input"))
+    if name != "Bash" or not command:
+        return name
+    words = []
+    for word in command.split()[:3]:
+        if not _COMMAND_WORD.match(word):
+            break
+        words.append(word)
+    return " ".join(words) if words else "Bash"
+
+
 def diag_rows(analysis: Analysis) -> list[tuple[str, str]]:
     res = analysis.result
     usage = res.get("modelUsage")
@@ -361,6 +380,11 @@ def diag_rows(analysis: Analysis) -> list[tuple[str, str]]:
     denials = res.get("permission_denials")
     denials = denials if isinstance(denials, list) else []
     denied = sorted({str(d.get("tool_name")) for d in denials if isinstance(d, dict)})
+    counts: dict[str, int] = {}
+    for d in denials:
+        if isinstance(d, dict):
+            counts[denied_name(d)] = counts.get(denied_name(d), 0) + 1
+    denied_commands = ", ".join(f"{k} x{v}" for k, v in sorted(counts.items()))
     stats = res.get("subagent_stats")
     rows = [
         (
@@ -386,6 +410,7 @@ def diag_rows(analysis: Analysis) -> list[tuple[str, str]]:
             "permission denials",
             f"{len(denials)} ({', '.join(denied)})" if denials else "0",
         ),
+        ("denied commands", denied_commands or "none"),
         (
             "gh pr view / posting calls",
             (
